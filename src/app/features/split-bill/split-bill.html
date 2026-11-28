@@ -1,0 +1,247 @@
+<main class="shell">
+  <header class="intro">
+    <div>
+      <p class="muted">Tools / Split Bill</p>
+      <h1 id="split-title" tabindex="-1">Split Bill</h1>
+      <p>Bagi tagihan sesuai pesanan atau sama rata.</p>
+    </div>
+    @if (count || bill.name || bill.people.length > 1 || step > 0) {
+      <button class="secondary rounded-xl px-4 py-2 font-semibold" type="button" [disabled]="scanning()" (click)="resetPrompt = true">Tagihan baru</button>
+    }
+  </header>
+
+  <ol class="steps" aria-label="Langkah pembagian">
+    @for (label of stepNames; track label; let i = $index) {
+      <li [attr.aria-current]="i === step ? 'step' : null" [class.done]="i < step">
+        <span>{{ i + 1 }}</span> {{ label }}
+      </li>
+    }
+  </ol>
+
+  @if (notice()) { <p class="status" role="status">{{ notice() }}</p> }
+
+  @switch (step) {
+    @case (0) {
+      <section class="card">
+        <h2>Periksa struk</h2>
+        <div class="scan">
+          @if (photo) {
+            <button class="photo" [class.basis-full]="photoExpanded" type="button" (click)="photoExpanded = !photoExpanded" [attr.aria-expanded]="photoExpanded">
+              <img [src]="photo" alt="Foto struk" [class.expanded]="photoExpanded">
+            </button>
+          }
+          <div class="scan-copy">
+            <strong>{{ photo ? 'Foto struk' : 'Foto atau unggah struk' }}</strong>
+            <p class="muted">Periksa hasil baca sebelum membagi tagihan. Kamu juga bisa langsung isi manual di bawah.</p>
+          </div>
+          <label class="secondary upload rounded-xl px-4 py-2 font-semibold" [class.disabled]="scanning()">
+            {{ photo ? 'Pilih foto lain' : 'Unggah foto' }}
+            <input class="sr-only" type="file" accept="image/*" (change)="scan($event)" [disabled]="scanning()">
+          </label>
+          <label class="secondary upload rounded-xl px-4 py-2 font-semibold" [class.disabled]="scanning()">
+            {{ photo ? 'Foto ulang' : 'Ambil foto' }}
+            <input class="sr-only" type="file" accept="image/*" capture="environment" (change)="scan($event)" [disabled]="scanning()">
+          </label>
+        </div>
+        <fieldset [disabled]="scanning()">
+          <label>Nama tagihan <input placeholder="Misalnya, makan siang" maxlength="100" [(ngModel)]="bill.name" (ngModelChange)="save()"></label>
+
+          <div class="section-head"><h3>Menu</h3><button type="button" class="secondary rounded-xl px-4 py-2 font-semibold" (click)="addItem()">+ Tambah menu</button></div>
+          @for (entry of bill.items; track entry.id) {
+            <div class="line-editor">
+              <label>Nama menu <input maxlength="100" [(ngModel)]="entry.name" (ngModelChange)="save()"></label>
+              <label>Porsi <input type="number" min="1" max="999" [ngModel]="entry.quantity" (ngModelChange)="quantity(entry, $event)"></label>
+              <label>Harga per porsi (Rp) <input type="number" min="0" [ngModel]="entry.price" (ngModelChange)="entry.price = number($event); save()"></label>
+              <label>Diskon menu (Rp) <input type="number" min="0" [ngModel]="entry.discount" (ngModelChange)="entry.discount = number($event); save()"></label>
+              <div class="row line-foot">
+                <span>{{ money(itemTotal(entry)) }}</span>
+                <button type="button" class="text text-sm font-semibold danger" (click)="removeItem(entry)" [attr.aria-label]="'Hapus menu ' + (entry.name || 'baru')">Hapus</button>
+              </div>
+            </div>
+          } @empty {
+            <p class="muted">Belum ada menu.</p>
+          }
+
+          <h3>Rincian biaya</h3>
+          <div class="fee-grid">
+            @for (fee of fees; track fee.key) {
+              <label>{{ fee.label }} (Rp)
+                <input type="number" [attr.min]="fee.key === 'other' ? null : 0" [ngModel]="bill[fee.key]"
+                  (ngModelChange)="bill[fee.key] = number($event, fee.key === 'other' ? -999999999 : 0); save()">
+              </label>
+            }
+            <label>Total tercetak (Rp)
+              <input type="number" min="0" placeholder="Opsional untuk input manual" [ngModel]="bill.expected"
+                (ngModelChange)="bill.expected = $event === null ? null : number($event); save()">
+            </label>
+          </div>
+          @if (bill.other) { <p class="warning">Pastikan nominal Lainnya sesuai struk.</p> }
+          @if (!balanced) {
+            <p class="warning" role="status">Total hitungan {{ money(total) }} berbeda dari total tercetak {{ money(bill.expected!) }}. Periksa rincian sebelum lanjut.</p>
+          }
+          @if (count && !valid) {
+            <p class="warning">Isi nama semua menu dan periksa agar diskon tidak melebihi nominal tagihan.</p>
+          }
+          <div class="row sum"><span>Subtotal setelah diskon menu</span><strong>{{ money(subtotal) }}</strong></div>
+        </fieldset>
+      </section>
+      <div class="actions"><strong>Total {{ money(total) }}</strong><button class="primary rounded-xl px-4 py-2 font-semibold" type="button" [disabled]="!valid || !balanced || scanning()" (click)="go(1)">Lanjut</button></div>
+    }
+    @case (1) {
+      <section class="card">
+        <h2>Pilih peserta</h2>
+        <p class="muted">Tambahkan nama peserta dan pilih satu orang yang menalangi tagihan.</p>
+        <div class="people-list">
+          @for (person of bill.people; track person.id) {
+            <div class="row member">
+              <span class="avatar" aria-hidden="true">{{ person.name.slice(0, 1).toUpperCase() }}</span>
+              <label class="member-name">Nama peserta <input maxlength="50" [(ngModel)]="person.name" (ngModelChange)="save()"></label>
+              <label class="payer"><input type="radio" name="payer" [value]="person.id" [(ngModel)]="bill.payer" (ngModelChange)="save()"> Menalangi</label>
+              <button class="text text-sm font-semibold danger" type="button" [disabled]="person.id === bill.payer" (click)="removePerson(person.id)" [attr.aria-label]="'Hapus peserta ' + person.name">Hapus</button>
+            </div>
+          }
+        </div>
+        <form class="add-person" (ngSubmit)="addPerson()">
+          <label>Nama orang baru <input name="person" placeholder="Misalnya, Rina" maxlength="50" [(ngModel)]="name"></label>
+          <button type="submit" class="secondary rounded-xl px-4 py-2 font-semibold" [disabled]="!name.trim()">+ Tambah orang</button>
+        </form>
+      </section>
+      <div class="actions">
+        <button type="button" class="secondary rounded-xl px-4 py-2 font-semibold" (click)="go(0)">Kembali</button>
+        <button type="button" class="primary rounded-xl px-4 py-2 font-semibold" [disabled]="bill.people.length < 2 || !validPeople" (click)="active = bill.payer; go(2)">Bagi pesanan</button>
+      </div>
+    }
+    @case (2) {
+      <section class="card">
+        <div class="section-head">
+          <h2>Bagi pesanan</h2>
+          <button class="text text-sm font-semibold" type="button" (click)="go(1)">Ubah peserta</button>
+        </div>
+        @if (bill.equal) {
+          <p class="status">Total struk dibagi rata ke {{ bill.people.length }} peserta.</p>
+          <button type="button" class="secondary rounded-xl px-4 py-2 font-semibold" (click)="bill.equal = false; save()">Pilih per pesanan</button>
+        } @else {
+          <p class="muted">Pilih peserta, lalu tandai porsi pesanannya.</p>
+          <div class="avatars" aria-label="Peserta yang sedang dipilih">
+            @for (person of bill.people; track person.id) {
+              <button class="person rounded-lg border border-transparent p-2 text-sm aria-pressed:border-teal-700 aria-pressed:bg-teal-50" type="button" [attr.aria-pressed]="active === person.id" (click)="active = person.id">
+                <span class="avatar" aria-hidden="true">{{ person.name.slice(0, 1).toUpperCase() }}</span>
+                <span>{{ person.name }}</span>
+              </button>
+            }
+          </div>
+          <div class="section-head options">
+            <button type="button" class="secondary rounded-xl px-4 py-2 font-semibold" (click)="equalSplit()">Bagi rata semuanya</button>
+            <label class="payer"><input type="checkbox" [(ngModel)]="onlyRemaining"> Porsi tersisa saja</label>
+          </div>
+          @for (entry of bill.items; track entry.id) {
+            @if (!onlyRemaining || unassigned(entry)) {
+              <article class="order" [class.selected]="owners(entry).includes(active)">
+                <div>
+                  <h3>{{ entry.name }}</h3>
+                  <p class="muted">{{ entry.quantity }} porsi · {{ money(itemTotal(entry)) }} · {{ unassigned(entry) }} tersisa</p>
+                  <div class="owners">
+                    @for (owner of owners(entry); track owner) {
+                      <span class="chip text-xs wrap-anywhere">{{ personName(owner) }}</span>
+                    }
+                  </div>
+                </div>
+                <div class="order-actions">
+                  @if (entry.quantity === 1) {
+                    <label class="payer"><input type="checkbox" [checked]="solo(entry) > 0" [disabled]="!solo(entry) && !unassigned(entry)"
+                      (change)="assign(entry, solo(entry) ? 0 : 1)" [attr.aria-label]="entry.name + ' untuk ' + personName(active)"> Porsi sendiri</label>
+                  } @else {
+                    <label>Porsi {{ personName(active) }}
+                      <select [ngModel]="solo(entry)" (ngModelChange)="assign(entry, $event)">
+                        @for (group of portions(entry); track $index) {
+                          @if ($index <= solo(entry) + unassigned(entry)) { <option [ngValue]="$index">{{ $index }}</option> }
+                        }
+                        @if (solo(entry) + unassigned(entry) === entry.quantity) {
+                          <option [ngValue]="entry.quantity">{{ entry.quantity }}</option>
+                        }
+                      </select>
+                    </label>
+                  }
+                  <button class="text text-sm font-semibold" type="button" (click)="editShared(entry)">Atur pembagian porsi</button>
+                </div>
+              </article>
+            }
+          }
+          @if (onlyRemaining && !remaining) { <p class="status">Semua porsi sudah terbagi.</p> }
+        }
+      </section>
+      <div class="actions">
+        <button type="button" class="secondary rounded-xl px-4 py-2 font-semibold" (click)="go(1)">Kembali</button>
+        <span aria-live="polite">{{ bill.equal ? 'Dibagi rata' : (count - remaining) + ' dari ' + count + ' porsi terbagi' }}</span>
+        <button type="button" class="primary rounded-xl px-4 py-2 font-semibold" (click)="go(3)">Lihat ringkasan</button>
+      </div>
+    }
+    @case (3) {
+      <section class="card">
+        <div class="section-head"><h2>Ringkasan tagihan</h2><strong>{{ money(total) }}</strong></div>
+        @if (bill.name) { <p class="muted">{{ bill.name }}</p> }
+        @if (bill.equal) { <p class="status">Dibagi rata</p> }
+        @if (!bill.equal && remaining) {
+          <p class="warning">{{ remaining }} porsi belum dibagi. Lengkapi pembagian untuk menyalin hasil.</p>
+        } @else if (!ready) {
+          <p class="warning">Periksa total dan penyesuaian biaya sebelum menyalin hasil.</p>
+        }
+        @for (person of result; track person.id) {
+          <article class="summary-person">
+            <div class="row"><h3>{{ person.name }}</h3><strong>{{ money(person.amount) }}</strong></div>
+            <p class="muted">{{ person.id === bill.payer ? 'Sudah dibayar' : 'Transfer ke ' + personName(bill.payer) }}</p>
+            @if (!bill.equal) {
+              @for (entry of person.items; track entry.id) {
+                <div class="row detail text-sm"><span>{{ entry.name }}</span><span>{{ money(entry.amount) }}</span></div>
+              }
+              @if (person.rounding) { <div class="row detail text-sm"><span>Pembulatan</span><span>{{ money(person.rounding) }}</span></div> }
+              @for (fee of fees; track fee.key) {
+                @if (person[fee.key]) {
+                  <div class="row detail text-sm"><span>{{ fee.label }}</span><span>{{ money(fee.key === 'voucher' ? -person[fee.key] : person[fee.key]) }}</span></div>
+                }
+              }
+            }
+          </article>
+        }
+        @if (copyFallback) {
+          <label>Teks ringkasan <textarea readonly [value]="copyFallback" rows="8" (focus)="$any($event.target).select()"></textarea></label>
+        }
+      </section>
+      <div class="actions">
+        <button type="button" class="secondary rounded-xl px-4 py-2 font-semibold" (click)="go(2)">Ubah pembagian</button>
+        <button type="button" class="primary rounded-xl px-4 py-2 font-semibold" [disabled]="!ready" (click)="copy()">Salin ringkasan</button>
+      </div>
+    }
+  }
+</main>
+
+@if (editing; as entry) {
+  <dialog splitModal class="dialog" aria-labelledby="portion-title" (cancel)="editing = null">
+    <h2 id="portion-title">Atur porsi {{ entry.name }}</h2>
+    <p class="muted">Pilih lebih dari satu orang jika satu porsi dimakan bersama.</p>
+    @for (group of shared; track $index; let index = $index) {
+      <fieldset class="portion">
+        <legend>Porsi {{ index + 1 }}</legend>
+        @for (person of bill.people; track person.id) {
+          <label class="payer"><input type="checkbox" [checked]="group.includes(person.id)" (change)="toggleShare(index, person.id)"> {{ person.name }}</label>
+        }
+        @if (group.length) { <p class="muted">Sekitar {{ money(shareAmount(entry, group)) }} per orang</p> }
+      </fieldset>
+    }
+    <div class="row dialog-actions">
+      <button type="button" class="secondary rounded-xl px-4 py-2 font-semibold" (click)="editing = null">Batal</button>
+      <button type="button" class="primary rounded-xl px-4 py-2 font-semibold" (click)="commitShared()">Simpan pembagian</button>
+    </div>
+  </dialog>
+}
+
+@if (equalPrompt || resetPrompt) {
+  <dialog splitModal class="dialog" role="alertdialog" aria-labelledby="confirm-title" aria-describedby="confirm-description" (cancel)="equalPrompt = false; resetPrompt = false">
+    <h2 id="confirm-title">{{ equalPrompt ? 'Ganti ke bagi rata?' : 'Mulai tagihan baru?' }}</h2>
+    <p id="confirm-description">{{ equalPrompt ? 'Pembagian per pesanan akan diganti dengan pembagian total yang sama rata.' : 'Draf tagihan ini akan diganti dengan tagihan kosong.' }}</p>
+    <div class="row dialog-actions">
+      <button type="button" class="secondary rounded-xl px-4 py-2 font-semibold" (click)="equalPrompt = false; resetPrompt = false">Batal</button>
+      <button type="button" class="primary rounded-xl px-4 py-2 font-semibold" (click)="equalPrompt ? equalSplit() : reset()">{{ equalPrompt ? 'Bagi rata' : 'Tagihan baru' }}</button>
+    </div>
+  </dialog>
+}
