@@ -3,7 +3,7 @@ import { readReceipt } from './receipt';
 
 describe('readReceipt', () => {
   it('reads the six items, modifier, service fee, and total from the reported receipt format', () => {
-    const { receipt, printedSubtotal } = readReceipt(`
+    const { receipt, printedSubtotal, merchantName } = readReceipt(`
 Imah Baduy
 MAKAN DITEMPAT - MEJA M7
 28-11-2026 12:22
@@ -24,6 +24,7 @@ TOTAL (6 ITEM)                   258.000
 BELUM DIBAYAR                    258.000
 Rsvp 080000000000
 OPAPER APP`);
+    expect(merchantName).toBe('Imah Baduy');
     expect(receipt.items.map(entry => [entry.name, entry.quantity, itemTotal(entry)])).toEqual([
       ['Sop iga', 1, 104_000],
       ['nasi putih', 2, 20_000],
@@ -38,7 +39,7 @@ OPAPER APP`);
   });
 
   it('reads prices on the next line and amounts split by OCR whitespace', () => {
-    const { receipt, printedSubtotal } = readReceipt(`
+    const { receipt, printedSubtotal, merchantName } = readReceipt(`
 Kopi susu
 Rp 25 . 000
 Nasi goreng x2
@@ -51,6 +52,7 @@ BELUM DIBAYAR
 55.000
 TUNAI 100.000
 KEMBALIAN 45.000`);
+    expect(merchantName).toBe('');
     expect(receipt.items.map(entry => [entry.name, itemTotal(entry)])).toEqual([
       ['Kopi susu', 25_000],
       ['Nasi goreng', 35_000],
@@ -58,6 +60,28 @@ KEMBALIAN 45.000`);
     expect(printedSubtotal).toBe(60_000);
     expect(receipt.voucher).toBe(5_000);
     expect(receipt.expected).toBe(55_000);
+  });
+
+  it('ignores the receipt label, address, date, and order info when reading the merchant', () => {
+    const { merchantName, receipt } = readReceipt(`
+STRUK PEMBAYARAN
+Jl. Mawar 12
+28 November 2026 12:22
+  Kopi   Dari Tani |
+MAKAN DI TEMPAT - MEJA M7
+Es kopi susu 32.000
+Total 32.000`);
+    expect(merchantName).toBe('Kopi Dari Tani');
+    expect(receipt.items.map(entry => entry.name)).toEqual(['Es kopi susu']);
+  });
+
+  it('leaves the merchant blank when the receipt only has transaction details and items', () => {
+    const { merchantName } = readReceipt('STRUK\nMEJA 5\nEs kopi susu 32.000\nTotal 32.000');
+    expect(merchantName).toBe('');
+  });
+
+  it('reads a labeled merchant even when the name ends in digits and the items are missing', () => {
+    expect(readReceipt('Nama Toko: Kopi 56\n28-11-2026 12:22').merchantName).toBe('Kopi 56');
   });
 
   it('recognizes alternate discount labels and common deduction formats', () => {

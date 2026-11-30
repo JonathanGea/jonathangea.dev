@@ -25,6 +25,7 @@
 
   @switch (step) {
     @case (0) {
+      @let validDetails = this.validDetails;
       <div class="workspace">
         <aside class="workspace-context" aria-label="Foto dan biaya struk">
           <section class="card scan" aria-labelledby="scan-title">
@@ -61,6 +62,7 @@
             <label>Nama tagihan
               <input placeholder="Misalnya, makan siang" maxlength="100" [ngModel]="reviewedBill.name" (ngModelChange)="updateBillName($event)">
             </label>
+            @if (nameFromReceipt) { <p class="muted mt-1">Dari judul struk · bisa diubah</p> }
           </section>
           <section class="receipt-paper" aria-labelledby="receipt-title">
             <div class="receipt-inset">
@@ -69,9 +71,7 @@
                   <h2 id="receipt-title">Rincian struk</h2>
                   <span class="muted">{{ reviewedBill.items.length }} menu</span>
                 </div>
-                @if (receiptDraft) {
-                  <button type="button" class="secondary" (click)="addItem()">+ Tambah menu</button>
-                } @else {
+                @if (!receiptDraft) {
                   <button type="button" class="secondary" [disabled]="scanning()" (click)="editReceipt()">
                     {{ bill.items.length ? 'Ubah rincian' : 'Isi rincian manual' }}
                   </button>
@@ -84,13 +84,14 @@
                     <div class="list-head receipt-edit-grid" aria-hidden="true"><span>Menu</span><span>Porsi</span><span>Harga/porsi</span><span>Total</span></div>
                   }
                   @for (entry of draft.items; track entry.id; let index = $index) {
+                    @let lineTotal = editedItemTotal(entry);
                     <div class="receipt-edit-grid receipt-edit-row">
-                      <label><span class="sr-only">Nama menu {{ index + 1 }}</span><input type="text" maxlength="100" [(ngModel)]="entry.name"></label>
-                      <label><span class="sr-only">Jumlah porsi menu {{ index + 1 }}</span><input type="number" inputmode="numeric" min="1" max="999" [ngModel]="entry.quantity" (ngModelChange)="quantity(entry, $event)"></label>
-                      <label><span class="sr-only">Harga per porsi menu {{ index + 1 }}</span><input type="number" inputmode="numeric" min="0" [ngModel]="entry.price" (ngModelChange)="entry.price = number($event)"></label>
-                      <strong>{{ money(itemTotal(entry)) }}</strong>
-                      <details class="raw col-span-full">
-                        <summary class="cursor-pointer">{{ entry.discount ? 'Diskon ' + money(entry.discount) + ' · Kelola menu' : 'Diskon dan pengaturan menu' }}</summary>
+                      <label><span class="sr-only">Nama menu {{ index + 1 }}</span><input type="text" maxlength="100" placeholder="Nama menu" [(ngModel)]="entry.name"></label>
+                      <label><span class="sr-only">Jumlah porsi menu {{ index + 1 }}</span><input type="number" inputmode="numeric" min="1" max="999" step="1" [(ngModel)]="entry.quantity"></label>
+                      <label><span class="sr-only">Harga per porsi menu {{ index + 1 }}</span><input type="number" inputmode="numeric" min="0" max="999999999" step="1" [(ngModel)]="entry.price"></label>
+                      <output [attr.aria-label]="'Total menu ' + (index + 1)">{{ lineTotal === null || lineTotal < 0 ? '—' : money(lineTotal) }}</output>
+                      <details class="receipt-row-options">
+                        <summary>{{ entry.discount ? 'Diskon menu ' + money(entry.discount) : 'Opsi menu' }}</summary>
                         <div class="row mt-2">
                           <label>Diskon menu (Rp)<input type="number" inputmode="numeric" min="0" [ngModel]="entry.discount" (ngModelChange)="entry.discount = number($event)"></label>
                           <button type="button" class="quiet danger" (click)="removeItem(entry)" [attr.aria-label]="'Hapus menu ' + (entry.name || index + 1)">Hapus menu</button>
@@ -98,6 +99,7 @@
                       </details>
                     </div>
                   }
+                  <button type="button" class="secondary receipt-add" (click)="addItem()">+ Tambah menu</button>
                 </div>
               } @else if (bill.items.length) {
                 <div class="list-head receipt-columns" aria-hidden="true"><span>Menu</span><span>Porsi</span><span>Total</span></div>
@@ -127,7 +129,7 @@
                   }
                 </div>
                 <dl class="totals">
-                  <div class="row"><dt>Subtotal menu</dt><dd>{{ money(subtotal) }}</dd></div>
+                  <div class="row"><dt>Subtotal menu</dt><dd>{{ validDetails ? money(subtotal) : '—' }}</dd></div>
                   @if (!receiptDraft) {
                     @for (fee of fees; track fee.key) {
                       <div class="row">
@@ -139,7 +141,8 @@
                   }
                 </dl>
                 @if (receiptDraft; as draft) {
-                  <div id="receipt-fees-editor" class="mt-3 grid grid-cols-2 gap-2">
+                  <p class="muted mt-2">Isi nominal dari struk jika diskon atau biaya belum terbaca.</p>
+                  <div id="receipt-fees-editor" class="mt-2 grid grid-cols-2 items-end gap-2">
                     @for (fee of fees; track fee.key) {
                       <label>{{ fee.label }} (Rp)
                         <input type="number" inputmode="numeric" [attr.min]="fee.key === 'other' ? null : 0" [ngModel]="draft[fee.key]"
@@ -152,8 +155,10 @@
                     </label>
                   </div>
                 }
-                <div class="row sum mt-2"><span>Total hitungan</span><strong>{{ money(total) }}</strong></div>
-                @if (!balanced) {
+                <div class="row sum mt-2"><span>Total hitungan</span><strong>{{ validDetails ? money(total) : '—' }}</strong></div>
+                @if (!validDetails) {
+                  <p class="warning" role="status">Periksa nama menu, porsi, harga, dan diskon.</p>
+                } @else if (!balanced) {
                   <div class="receipt-alert" role="status">
                     <span class="receipt-alert-icon" aria-hidden="true">!</span>
                     <div><strong>Total belum cocok</strong><small class="muted block">Cek harga, diskon, atau biaya pada struk.</small></div>
@@ -162,16 +167,15 @@
                 } @else if (reviewedBill.expected !== null && valid) {
                   <p class="mt-2 text-sm" role="status">✓ Total cocok dengan struk</p>
                 }
-                @if (!validDetails) {
-                  <p class="warning" role="status">Periksa nama menu dan nominal diskon sebelum menyimpan.</p>
-                }
               </section>
             }
           </section>
         </div>
       </div>
       <div class="actions flex-wrap">
-        @if (!balanced) {
+        @if (!validDetails) {
+          <span class="muted">Periksa isian</span>
+        } @else if (!balanced) {
           <strong class="text-sm">Selisih {{ money(difference) }}</strong>
         } @else {
           <span class="muted">Jumlah total <strong>{{ money(total) }}</strong></span>
