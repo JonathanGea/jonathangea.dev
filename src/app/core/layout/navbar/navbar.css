@@ -1,1 +1,23 @@
 .nav-active { background: rgb(0 0 0 / .12); color: #111827; }
+
+.tools-active > .tools-trigger,
+.tools-trigger[aria-expanded='true'] { background: rgb(0 0 0 / .12); color: #111827; }
+
+.tools-chevron {
+  width: .4rem;
+  height: .4rem;
+  border-right: 1px solid;
+  border-bottom: 1px solid;
+  transform: translateY(-.1rem) rotate(45deg);
+}
+
+.tools-trigger[aria-expanded='true'] .tools-chevron {
+  transform: translateY(.1rem) rotate(225deg);
+}
+
+.tools-panel {
+  min-width: 11rem;
+  width: max-content;
+  max-height: min(22rem, calc(100dvh - 6rem));
+  overflow-y: auto;
+}

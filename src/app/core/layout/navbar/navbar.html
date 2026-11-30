@@ -1,20 +1,36 @@
-<nav class="fixed top-0 left-0 right-0 z-50 p-4 font-sans">
+<nav aria-label="Navigasi utama" class="fixed top-0 left-0 right-0 z-50 p-4 font-sans">
   <div class="container max-w-5xl mx-auto flex h-16 items-center justify-between rounded-full border border-white/10 bg-black/5 px-6 py-2 shadow-lg backdrop-blur-xl">
 
-    <a routerLink="/" (click)="isMobileMenuOpen = false" class="flex-shrink-0 text-2xl font-bold tracking-tight text-neutral-800">
+    <a routerLink="/" (click)="closeMenus()" class="flex-shrink-0 text-2xl font-bold tracking-tight text-neutral-800">
       JonathanGea<span class="text-black">.</span>
     </a>
 
     <div class="hidden md:flex items-center justify-center space-x-2">
-      <a routerLink="/" routerLinkActive="nav-active" [routerLinkActiveOptions]="{exact: true}" (click)="isMobileMenuOpen = false" class="rounded-md px-4 py-2 text-sm font-medium text-neutral-600 transition-colors duration-300 hover:bg-black/10 hover:text-neutral-900">Beranda</a>
-      <a routerLink="/ui-ux-prompt-library" routerLinkActive="nav-active" (click)="isMobileMenuOpen = false" class="rounded-md px-4 py-2 text-sm font-medium text-neutral-600 transition-colors duration-300 hover:bg-black/10 hover:text-neutral-900">UI/UX Prompt Library</a>
-      <a routerLink="/" fragment="projects" (click)="isMobileMenuOpen = false" class="rounded-md px-4 py-2 text-sm font-medium text-neutral-600 transition-colors duration-300 hover:bg-black/10 hover:text-neutral-900">Contoh</a>
-      <a routerLink="/tools/split-bill" (click)="isMobileMenuOpen = false" class="rounded-md px-4 py-2 text-sm font-medium text-neutral-600 transition-colors duration-300 hover:bg-black/10 hover:text-neutral-900">Split Bill</a>
-      <a routerLink="/" fragment="contact" (click)="isMobileMenuOpen = false" class="rounded-md px-4 py-2 text-sm font-medium text-neutral-600 transition-colors duration-300 hover:bg-black/10 hover:text-neutral-900">Kontak</a>
+      <a routerLink="/" routerLinkActive="nav-active" [routerLinkActiveOptions]="{exact: true}" (click)="closeMenus()" class="rounded-md px-4 py-2 text-sm font-medium text-neutral-600 transition-colors duration-300 hover:bg-black/10 hover:text-neutral-900">Beranda</a>
+      <a routerLink="/ui-ux-prompt-library" routerLinkActive="nav-active" (click)="closeMenus()" class="rounded-md px-4 py-2 text-sm font-medium text-neutral-600 transition-colors duration-300 hover:bg-black/10 hover:text-neutral-900">UI/UX Prompt Library</a>
+      <a routerLink="/" fragment="projects" (click)="closeMenus()" class="rounded-md px-4 py-2 text-sm font-medium text-neutral-600 transition-colors duration-300 hover:bg-black/10 hover:text-neutral-900">Contoh</a>
+      <div class="tools-dropdown relative" #toolsDropdown routerLinkActive="tools-active"
+        (focusout)="closeToolsOnFocusOut($event, toolsDropdown)" (keydown.escape)="closeToolsOnEscape($event, toolsTrigger)">
+        <button #toolsTrigger type="button" [attr.aria-expanded]="isToolsMenuOpen" aria-controls="desktop-tools"
+          (click)="isToolsMenuOpen = !isToolsMenuOpen"
+          class="tools-trigger flex items-center gap-2 rounded-md px-4 py-2 text-sm font-medium text-neutral-600 transition-colors duration-300 hover:bg-black/10 hover:text-neutral-900">
+          Tools <span class="tools-chevron" aria-hidden="true"></span>
+        </button>
+        <ul id="desktop-tools" [hidden]="!isToolsMenuOpen"
+          class="tools-panel absolute top-full left-0 mt-2 rounded-lg border border-neutral-200 bg-white p-1.5 shadow-lg">
+          @for (tool of tools; track tool.route) {
+            <li>
+              <a [routerLink]="tool.route" routerLinkActive="nav-active" ariaCurrentWhenActive="page" (click)="closeMenus()"
+                class="block rounded-md px-3 py-2 text-sm font-medium text-neutral-700 hover:bg-neutral-100">{{ tool.label }}</a>
+            </li>
+          }
+        </ul>
+      </div>
+      <a routerLink="/" fragment="contact" (click)="closeMenus()" class="rounded-md px-4 py-2 text-sm font-medium text-neutral-600 transition-colors duration-300 hover:bg-black/10 hover:text-neutral-900">Kontak</a>
     </div>
 
     <div class="hidden md:flex">
-      <a routerLink="/" fragment="contact" (click)="isMobileMenuOpen = false" class="flex items-center gap-2 rounded-full bg-neutral-900 px-5 py-2.5 text-sm font-semibold text-white transition-colors duration-300 hover:bg-neutral-700 focus:outline-none focus:ring-2 focus:ring-neutral-900 focus:ring-offset-2">
+      <a routerLink="/" fragment="contact" (click)="closeMenus()" class="flex items-center gap-2 rounded-full bg-neutral-900 px-5 py-2.5 text-sm font-semibold text-white transition-colors duration-300 hover:bg-neutral-700 focus:outline-none focus:ring-2 focus:ring-neutral-900 focus:ring-offset-2">
         Mari Bicara
         <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="h-4 w-4">
           <path stroke-linecap="round" stroke-linejoin="round" d="M13.5 4.5 21 12m0 0-7.5 7.5M21 12H3" />
@@ -23,8 +39,8 @@
     </div>
 
     <div class="flex md:hidden">
-      <button (click)="toggleMobileMenu()" type="button" class="inline-flex items-center justify-center rounded-full p-2 text-neutral-700 transition-colors hover:bg-black/10 hover:text-neutral-900 focus:outline-none">
-        <span class="sr-only">Buka menu</span>
+      <button #mobileMenuTrigger (click)="toggleMobileMenu()" [attr.aria-expanded]="isMobileMenuOpen" aria-controls="mobile-navigation" type="button" class="inline-flex items-center justify-center rounded-full p-2 text-neutral-700 transition-colors hover:bg-black/10 hover:text-neutral-900 focus:outline-none">
+        <span class="sr-only">{{ isMobileMenuOpen ? 'Tutup menu' : 'Buka menu' }}</span>
         <svg *ngIf="!isMobileMenuOpen" class="h-6 w-6" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16m-7 6h7" />
         </svg>
@@ -35,15 +51,25 @@
     </div>
   </div>
 
-  <div *ngIf="isMobileMenuOpen" class="container mx-auto mt-2 md:hidden"
-       [ngClass]="{ 'block': isMobileMenuOpen, 'hidden': !isMobileMenuOpen }">
+  <div id="mobile-navigation" [hidden]="!isMobileMenuOpen" class="container mx-auto mt-2 max-h-[calc(100dvh-7rem)] overflow-y-auto md:hidden"
+    (keydown.escape)="closeMenus(); mobileMenuTrigger.focus()">
     <div class="space-y-1 rounded-2xl border border-white/10 bg-black/5 p-2 shadow-lg backdrop-blur-xl">
-      <a routerLink="/" routerLinkActive="nav-active" [routerLinkActiveOptions]="{exact: true}" (click)="isMobileMenuOpen = false" class="block rounded-md px-3 py-2 text-base font-medium text-neutral-700 transition-colors hover:bg-black/10 hover:text-neutral-900">Beranda</a>
-      <a routerLink="/ui-ux-prompt-library" routerLinkActive="nav-active" (click)="isMobileMenuOpen = false" class="block rounded-md px-3 py-2 text-base font-medium text-neutral-700 transition-colors hover:bg-black/10 hover:text-neutral-900">UI/UX Prompt Library</a>
-      <a routerLink="/" fragment="projects" (click)="isMobileMenuOpen = false" class="block rounded-md px-3 py-2 text-base font-medium text-neutral-700 transition-colors hover:bg-black/10 hover:text-neutral-900">Contoh</a>
-      <a routerLink="/tools/split-bill" (click)="isMobileMenuOpen = false" class="block rounded-md px-3 py-2 text-base font-medium text-neutral-700 transition-colors hover:bg-black/10 hover:text-neutral-900">Split Bill</a>
-      <a routerLink="/" fragment="contact" (click)="isMobileMenuOpen = false" class="block rounded-md px-3 py-2 text-base font-medium text-neutral-700 transition-colors hover:bg-black/10 hover:text-neutral-900">Kontak</a>
-      <a routerLink="/" fragment="contact" (click)="isMobileMenuOpen = false" class="mt-2 flex w-full items-center justify-center gap-2 rounded-md bg-neutral-900 px-5 py-2.5 text-base font-semibold text-white transition-colors duration-300 hover:bg-neutral-700">
+      <a routerLink="/" routerLinkActive="nav-active" [routerLinkActiveOptions]="{exact: true}" (click)="closeMenus()" class="block rounded-md px-3 py-2 text-base font-medium text-neutral-700 transition-colors hover:bg-black/10 hover:text-neutral-900">Beranda</a>
+      <a routerLink="/ui-ux-prompt-library" routerLinkActive="nav-active" (click)="closeMenus()" class="block rounded-md px-3 py-2 text-base font-medium text-neutral-700 transition-colors hover:bg-black/10 hover:text-neutral-900">UI/UX Prompt Library</a>
+      <a routerLink="/" fragment="projects" (click)="closeMenus()" class="block rounded-md px-3 py-2 text-base font-medium text-neutral-700 transition-colors hover:bg-black/10 hover:text-neutral-900">Contoh</a>
+      <div class="border-y border-black/10 py-1.5">
+        <p id="mobile-tools-label" class="px-3 pb-1 text-sm font-semibold text-neutral-600">Tools</p>
+        <ul aria-labelledby="mobile-tools-label">
+          @for (tool of tools; track tool.route) {
+            <li>
+              <a [routerLink]="tool.route" routerLinkActive="nav-active" ariaCurrentWhenActive="page" (click)="closeMenus()"
+                class="block rounded-md py-2 pr-3 pl-6 text-base font-medium text-neutral-700 hover:bg-black/10">{{ tool.label }}</a>
+            </li>
+          }
+        </ul>
+      </div>
+      <a routerLink="/" fragment="contact" (click)="closeMenus()" class="block rounded-md px-3 py-2 text-base font-medium text-neutral-700 transition-colors hover:bg-black/10 hover:text-neutral-900">Kontak</a>
+      <a routerLink="/" fragment="contact" (click)="closeMenus()" class="mt-2 flex w-full items-center justify-center gap-2 rounded-md bg-neutral-900 px-5 py-2.5 text-base font-semibold text-white transition-colors duration-300 hover:bg-neutral-700">
         Mari Bicara
         <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="h-4 w-4">
           <path stroke-linecap="round" stroke-linejoin="round" d="M13.5 4.5 21 12m0 0-7.5 7.5M21 12H3" />

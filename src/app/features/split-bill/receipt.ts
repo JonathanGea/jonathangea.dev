@@ -1,18 +1,21 @@
-import { item, type Bill } from './bill';
+import { item, itemTotal, type Bill, type Item } from './bill';
 
 type Receipt = Pick<Bill, 'items' | 'tax' | 'service' | 'voucher' | 'other' | 'expected'>;
 type ReceiptReading = { receipt: Receipt; printedSubtotal: number | null };
 type Word = { text: string; bbox: { x0: number; y0: number; y1: number } };
 
-const pricePattern = /(?:^|\s)(?:Rp\.?\s*)?((?:[+-]\s*)?\d+(?:\s*[.,]\s*[0-9Oo]+)*(?:\s+[0-9Oo]{3})*)$/i;
+const pricePattern = /(?:^|[\s:=])(\(?\s*[+\-−–]?\s*(?:Rp\.?\s*)?[+\-−–]?\s*\d+(?:\s*[.,]\s*[0-9Oo]+)*(?:\s+[0-9Oo]{3})*\s*(?:[\-−–]|\))?)$/i;
+const discountLabel = /^(total\s+)?(?:di[s5]k[o0]n|disco(?:unt|n)|disc|voucher|promo|potongan|hemat|savings)\b\.?\s*(?:(item|menu|produk)\b)?/i;
 
 function priceAtEnd(line: string) {
   if (/\s[x×]\s+\d{1,3}$/i.test(line)) return null;
   const match = line.match(pricePattern);
   if (!match) return null;
-  const token = match[1].replace(/\s*([.,])\s*/g, '$1').replace(/^([+-])\s*/, '$1').replace(/\s/g, '.').replace(/^[+]/, '');
-  const whole = token.replace(/[.,]\d{2}$/, '').replace(/[.,]/g, '').replace(/[oO]/g, '0');
-  const value = Number(whole);
+  const token = match[1];
+  const unsigned = token.replace(/Rp\.?|[()+\-−–]/gi, '').trim()
+    .replace(/\s*([.,])\s*/g, '$1').replace(/\s/g, '.');
+  const whole = unsigned.replace(/[.,]\d{2}$/, '').replace(/[.,]/g, '').replace(/[oO]/g, '0');
+  const value = Number(whole) * (/[(\-−–]/.test(token) ? -1 : 1);
   return Number.isSafeInteger(value) && Math.abs(value) <= 999_999_999
     ? { label: line.slice(0, match.index).trim(), value }
     : null;
@@ -25,7 +28,8 @@ function labelKind(label: string) {
   if (/^(?:belum dibayar|sisa tagihan)\b/i.test(clean)) return 'due';
   if (/^(?:biaya (?:layanan|servis|service)|servis|service|layanan)\b/i.test(clean)) return 'service';
   if (/^(?:pajak|tax|ppn|pb1|pbjt)\b/i.test(clean)) return 'tax';
-  if (/^(?:diskon|discount|voucher|promo)\b/i.test(clean)) return 'voucher';
+  const discount = clean.match(discountLabel);
+  if (discount) return discount[1] ? 'discountTotal' : discount[2] ? 'itemDiscount' : 'voucher';
   if (/^(?:lainnya|other|rounding|pembulatan)\b/i.test(clean)) return 'other';
   if (/^(?:cash|tunai|kembali|change|bayar|paid|kembalian|no\.?|tanggal|waktu|meja|makan ditempat|pesanan|pelayan|pelanggan|telepon|kasir|rsvp|opaper|nota|invoice|struk|welcome)\b/i.test(clean)
     || /^(?:\d{1,4}[-/]\d{1,2}[-/]\d{1,4}|[+\d\s-]{9,})/.test(clean)) return 'skip';
@@ -37,16 +41,25 @@ export function readReceipt(text: string): ReceiptReading {
   let printedSubtotal: number | null = null;
   let pending = '';
   let inTotals = false;
+  let previousItem: Item | undefined;
+  let itemDiscounts = 0;
+  let printedDiscountTotal: number | null = null;
   for (const raw of text.split('\n')) {
     const line = raw.trim().replace(/[|¦]+\s*$/, '');
-    if (!line || /^[-–—_=·.\s]+$/.test(line)) {
+    if (!line) {
+      if (!discountLabel.test(pending)) pending = '';
+      continue;
+    }
+    if (/^[-–—_=·.\s]+$/.test(line)) {
       pending = '';
+      previousItem = undefined;
       continue;
     }
     const price = priceAtEnd(line);
     if (!price) {
-      if (labelKind(line) !== 'skip') pending = /\p{L}/u.test(line) ? line : '';
-      else pending = '';
+      const kind = labelKind(line);
+      pending = kind !== 'skip' && /\p{L}/u.test(line) ? line : '';
+      if (kind === 'skip') previousItem = undefined;
       continue;
     }
     const label = price.label || pending;
@@ -54,6 +67,8 @@ export function readReceipt(text: string): ReceiptReading {
     if (!label || !/\p{L}/u.test(label)) continue;
     const kind = labelKind(label);
     const { value: amount } = price;
+    const adjacentItem = previousItem;
+    if (kind !== 'itemDiscount') previousItem = undefined;
     if (kind === 'skip') continue;
     if (kind === 'subtotal') {
       printedSubtotal = amount;
@@ -61,6 +76,14 @@ export function readReceipt(text: string): ReceiptReading {
     } else if (kind === 'expected' || kind === 'due') {
       if (amount >= 0 && (kind === 'expected' || receipt.expected === null)) receipt.expected = amount;
       inTotals = true;
+    } else if (kind === 'itemDiscount') {
+      const discount = Math.abs(amount);
+      if (!inTotals && adjacentItem && discount <= itemTotal(adjacentItem)) {
+        adjacentItem.discount += discount;
+        itemDiscounts += discount;
+      }
+    } else if (kind === 'discountTotal') {
+      printedDiscountTotal = Math.abs(amount);
     } else if (kind === 'voucher') {
       receipt.voucher += Math.abs(amount);
     } else if (kind !== 'item') {
@@ -73,16 +96,21 @@ export function readReceipt(text: string): ReceiptReading {
       if (quantity < 1 || quantity > 999 || !/\p{L}/u.test(name)) continue;
       const previous = receipt.items.at(-1);
       if (/^\*/.test(name) && previous) {
-        const combined = previous.quantity * previous.price - previous.discount + amount;
+        const combined = previous.quantity * previous.price + amount;
         previous.name += ' (' + name.replace(/^\*\s*/, '') + ')';
         previous.price = Math.ceil(combined / previous.quantity);
-        previous.discount = previous.price * previous.quantity - combined;
+        previous.discount += previous.price * previous.quantity - combined;
+        previousItem = previous;
       } else {
         const entry = item(name, quantity, Math.ceil(amount / quantity));
         entry.discount = entry.price * quantity - amount;
         receipt.items.push(entry);
+        previousItem = entry;
       }
     }
+  }
+  if (printedDiscountTotal !== null && receipt.voucher === 0) {
+    receipt.voucher = Math.max(0, printedDiscountTotal - itemDiscounts);
   }
   return { receipt, printedSubtotal };
 }
