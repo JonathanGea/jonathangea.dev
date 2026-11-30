@@ -1,0 +1,47 @@
+.name-card input { padding-inline: 0; border: 0; min-height: 1.9rem; background: none; margin: 0; padding-block: .25rem 0; }
+.scan { background: linear-gradient(135deg, #21364a, var(--surface) 72%); }
+.scan-heading, .scan-actions, .toggle, .payer { display: flex; align-items: center; gap: .55rem; }
+.scan-heading .muted { margin-top: .23rem; }
+.photo, .receipt-icon { flex: none; border-radius: .58rem; }
+.photo img { width: 3rem; height: 3.75rem; object-fit: cover; border-radius: inherit; }
+.receipt-icon { display: grid; place-items: center; width: 2.65rem; height: 2.9rem; background: #284457; }
+.receipt-icon::before { content: ''; width: .95rem; height: 1.3rem; border: 2px solid var(--accent); border-radius: .12rem; background: repeating-linear-gradient(transparent 0 4px, var(--accent) 4px 5px); }
+.scan-actions { flex-wrap: wrap; margin-top: .65rem; }
+.raw { color: var(--muted); margin-top: .55rem; font-size: .82rem; }
+.receipt-items, .orders { margin-top: .4rem; }
+.receipt-items li { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(5.4rem, auto); gap: .55rem; padding: .58rem 0; align-items: center; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.receipt-items strong, .order-price { text-align: right; font-variant-numeric: tabular-nums; }
+.totals { display: grid; gap: .4rem; padding-top: .7rem; font-size: .86rem; color: var(--muted); }
+.totals dd { color: #f0f5f7; font-variant-numeric: tabular-nums; }
+.sum { padding-top: .5rem; border-top: 1px solid var(--line); color: #f0f5f7; font-weight: 730; }
+.fee-review, .warning { color: var(--warning); background: #493521; }
+.fee-review { padding: .4rem .5rem; border-radius: .5rem; }
+.fee-review small, .payer-person small { display: block; }
+.avatars { display: grid; grid-template-columns: repeat(auto-fill, minmax(4.6rem, 1fr)); gap: .35rem; margin-block: .55rem; }
+.person { display: grid; align-content: start; justify-items: center; gap: .28rem; min-width: 0; border-radius: .85rem; border: 1px solid transparent; padding: .45rem .22rem; font-size: .8rem; overflow-wrap: anywhere; }
+.person[aria-pressed=true] { border-color: #66ad9c; background: #233f47; }
+.avatar, .chip { display: grid; place-items: center; flex: none; border-radius: 50%; font-weight: 750; color: #183338; background: #a5f1dc; }
+.avatar { width: 2.55rem; height: 2.55rem; font-size: 1rem; }
+.chip { width: 1.25rem; height: 1.25rem; font-size: .68rem; }
+[data-color=amber] { background: #f8d197; }
+[data-color=lilac] { background: #d9c7fa; }
+[data-color=sky] { background: #aedbf8; }
+.add-avatar { background: none; border: 1px dashed #7796aa; color: var(--accent); }
+.payer-person, .summary-heading { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .65rem; width: 100%; text-align: left; overflow-wrap: anywhere; }
+.payer-person { margin-top: .6rem; background: var(--raised); border-radius: .8rem; padding: .55rem; }
+.edit-hint { font-size: .82rem; }
+.order-tip { margin-top: .12rem; }
+.order { display: grid; grid-template-columns: minmax(0, 1fr) minmax(5rem, auto) 2.35rem; column-gap: .55rem; align-items: center; padding: .46rem .35rem; border-bottom: 1px solid var(--line); }
+.order.selected { border-radius: .5rem; }
+.order-name { display: flex; align-items: center; gap: .28rem; min-height: 2.15rem; text-align: left; font-size: .92rem; font-weight: 670; overflow-wrap: anywhere; }
+.order-arrow { flex: none; color: var(--accent); font-size: 1rem; }
+.order-price { display: grid; font-size: .88rem; }
+.order-price .muted { font-size: .74rem; }
+.order-check { width: 1.5rem; height: 1.5rem; justify-self: center; }
+.order-check:disabled { opacity: .42; }
+select.order-quantity { min-height: 2rem; padding: .2rem; margin: 0; font-size: .85rem; }
+.owners { display: flex; flex-wrap: wrap; gap: .2rem; grid-column: 1 / -1; padding-top: .28rem; }
+.summary-total { display: grid; justify-items: start; gap: .25rem; background: linear-gradient(130deg, #245366, var(--surface)); }
+.summary-total strong { font-size: clamp(1.7rem, 7vw, 2.5rem); color: var(--accent); letter-spacing: -.035em; }
+.summary-person { border-top: 1px solid var(--line); margin-top: .6rem; padding-top: .7rem; }
+.summary-person .detail { color: var(--muted); margin-top: .28rem; }
