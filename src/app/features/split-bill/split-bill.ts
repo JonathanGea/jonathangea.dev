@@ -1,4 +1,5 @@
 import { Component, Directive, ElementRef, effect, inject, signal } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { breakdown, item, itemTotal, money, newBill, portions, subtotal, total, type Bill, type Item, id } from './bill';
 import { scanReceipt } from './receipt';
@@ -12,7 +13,7 @@ class SplitModal {
 }
 
 @Component({
-  imports: [FormsModule, SplitModal],
+  imports: [FormsModule, NgTemplateOutlet, SplitModal],
   templateUrl: './split-bill.html',
   styleUrl: './split-bill.css',
 })
@@ -24,7 +25,7 @@ export class SplitBill {
     { key: 'tax', label: 'Pajak' }, { key: 'service', label: 'Servis' },
     { key: 'voucher', label: 'Voucher struk' }, { key: 'other', label: 'Lainnya' },
   ] as const;
-  readonly stepNames = ['Periksa struk', 'Pilih peserta', 'Bagi pesanan', 'Ringkasan'];
+  readonly stepNames = ['Struk', 'Peserta', 'Pembagian', 'Ringkasan'];
   bill = newBill();
   step = 0;
   active = '';
@@ -33,6 +34,10 @@ export class SplitBill {
   photoExpanded = false;
   scanning = signal(false);
   notice = signal('');
+  scanStatus = signal('');
+  scanText = '';
+  scanState: 'success' | 'review' | 'error' | null = null;
+  receiptDraft: Bill | null = null;
   editing: Item | null = null;
   shared: string[][] = [];
   equalPrompt = false;
@@ -93,16 +98,29 @@ export class SplitBill {
   quantity(entry: Item, value: number | null) {
     entry.quantity = this.number(value, 1, 999);
     entry.portions = entry.portions.slice(0, entry.quantity);
-    this.save();
+  }
+
+  editReceipt() {
+    this.receiptDraft = structuredClone(this.bill);
+    if (!this.receiptDraft.items.length) this.addItem();
   }
 
   addItem() {
-    this.bill.items.push(item());
-    this.save();
+    this.receiptDraft?.items.push(item());
   }
 
   removeItem(entry: Item) {
-    this.bill.items = this.bill.items.filter(line => line !== entry);
+    if (this.receiptDraft) this.receiptDraft.items = this.receiptDraft.items.filter(line => line !== entry);
+  }
+
+  saveReceipt() {
+    if (!this.receiptDraft) return;
+    this.bill = this.receiptDraft;
+    this.receiptDraft = null;
+    if (this.photo) {
+      this.scanState = null;
+      this.scanStatus.set('Rincian diperbarui. Cocokkan dengan foto struk sebelum konfirmasi.');
+    }
     this.save();
   }
 
@@ -114,18 +132,37 @@ export class SplitBill {
     this.releasePhoto();
     this.photo = URL.createObjectURL(file);
     this.scanning.set(true);
-    this.notice.set('Sedang membaca struk…');
+    this.scanStatus.set('Menyiapkan pemindai struk…');
     try {
-      const receipt = await scanReceipt(file);
+      const { receipt, text, printedSubtotal } = await scanReceipt(file, message => this.scanStatus.set(message));
+      if (!this.photo) return;
+      this.scanText = text.trim();
       if (!receipt.items.length) {
-        this.notice.set('Menu belum terbaca. Foto ulang atau isi rincian secara manual.');
+        this.scanState = 'review';
+        this.scanStatus.set(this.scanText
+          ? 'Teks terbaca, tetapi menu belum bisa disusun. Lihat hasil baca atau isi rincian manual.'
+          : 'Teks struk belum terbaca. Coba foto ulang dengan struk memenuhi bingkai.');
         return;
       }
       Object.assign(this.bill, receipt, { equal: false });
-      this.notice.set('Periksa nama menu, harga, dan biaya sebelum melanjutkan.');
+      const matchesSubtotal = printedSubtotal === null || printedSubtotal === this.subtotal;
+      const verified = matchesSubtotal && this.balanced && receipt.expected !== null;
+      this.scanState = verified ? 'success' : 'review';
+      if (!matchesSubtotal) {
+        this.scanStatus.set('Subtotal hasil baca berbeda dari subtotal struk (' + money(printedSubtotal!) + '). Periksa rincian.');
+      } else if (!verified) {
+        this.scanStatus.set(receipt.expected === null
+          ? 'Menu ditemukan. Total belum terbaca. Periksa harga dan isi total yang tercetak.'
+          : 'Menu ditemukan. Periksa harga dan total terhadap foto sebelum melanjutkan.');
+      } else {
+        this.scanStatus.set('Periksa nama menu, jumlah porsi, dan biaya sebelum melanjutkan.');
+      }
       this.save();
     } catch {
-      this.notice.set('Struk gagal dibaca. Foto ulang atau isi rincian secara manual.');
+      if (this.photo) {
+        this.scanState = 'error';
+        this.scanStatus.set('Pemindai gagal memproses foto. Coba unggah JPG atau PNG, atau isi rincian manual.');
+      }
     } finally {
       this.scanning.set(false);
     }
@@ -135,6 +172,9 @@ export class SplitBill {
     if (this.photo) URL.revokeObjectURL(this.photo);
     this.photo = '';
     this.photoExpanded = false;
+    this.scanText = '';
+    this.scanState = null;
+    this.scanStatus.set('');
   }
 
   ngOnDestroy() { this.releasePhoto(); }
