@@ -7,7 +7,9 @@ import { scanReceipt } from './receipt';
 
 const DRAFT = 'tools.split-bill.v1';
 type Person = Bill['people'][number];
-type SavedDraft = { bill: Bill; step: number; savedPeople?: Person[] };
+type SavedDraft = { bill: Bill; step: number; savedPeople?: Person[]; scannedName?: string };
+type ReceiptItem = Omit<Item, 'quantity' | 'price'> & { quantity: number | null; price: number | null };
+type ReceiptDraft = Omit<Bill, 'items'> & { items: ReceiptItem[] };
 
 @Directive({ selector: 'dialog[splitModal]' })
 class SplitModal {
@@ -31,6 +33,7 @@ export class SplitBill {
   readonly stepNames = ['Periksa struk', 'Pilih peserta', 'Bagi pesanan', 'Ringkasan tagihan'];
   private readonly injector = inject(Injector);
   private readonly avatarColors = ['mint', 'amber', 'lilac', 'sky'] as const;
+  private scannedName = '';
   bill = newBill();
   savedPeople: Person[] = [];
   savedPersonToDelete: Person | null = null;
@@ -46,7 +49,7 @@ export class SplitBill {
   scanStatus = signal('');
   scanText = '';
   scanState: 'success' | 'review' | 'error' | null = null;
-  receiptDraft: Bill | null = null;
+  receiptDraft: ReceiptDraft | null = null;
   editing: Item | null = null;
   shared: string[][] = [];
   equalPrompt = false;
@@ -62,6 +65,7 @@ export class SplitBill {
         const draft = JSON.parse(saved) as SavedDraft;
         this.bill = draft.bill;
         this.step = draft.step;
+        this.scannedName = draft.scannedName ?? '';
         // Older drafts kept only the people on the active bill.
         this.savedPeople = draft.savedPeople ?? draft.bill.people
           .filter((person, index) => index !== 0 || person.name !== 'Saya')
@@ -77,7 +81,7 @@ export class SplitBill {
       this.revision();
       try {
         localStorage.setItem(DRAFT, JSON.stringify({
-          bill: this.bill, step: this.step, savedPeople: this.savedPeople,
+          bill: this.bill, step: this.step, savedPeople: this.savedPeople, scannedName: this.scannedName,
         } satisfies SavedDraft));
       } catch {
         this.notice.set('Draf tidak bisa disimpan di perangkat ini.');
@@ -90,8 +94,9 @@ export class SplitBill {
     return this.bill.equal ? 'Dibagi rata' : (this.count - this.remaining) + ' dari ' + this.count + ' porsi terbagi';
   }
   get reviewedBill() { return this.receiptDraft ?? this.bill; }
-  get subtotal() { return subtotal(this.reviewedBill); }
-  get total() { return total(this.reviewedBill); }
+  get nameFromReceipt() { return !!this.scannedName && this.reviewedBill.name === this.scannedName; }
+  get subtotal() { return subtotal(this.billWithEdits()); }
+  get total() { return total(this.billWithEdits()); }
   get difference() {
     const expected = this.reviewedBill.expected;
     return expected === null ? 0 : Math.abs(expected - this.total);
@@ -109,9 +114,8 @@ export class SplitBill {
   get balanced() { return this.difference === 0; }
   get validDetails() {
     const bill = this.reviewedBill;
-    return bill.items.every(entry =>
-      entry.name.trim() && Number.isInteger(entry.quantity) && entry.quantity >= 1 &&
-      itemTotal(entry) >= 0) && bill.voucher <= this.subtotal && this.total >= 0;
+    return bill.items.every(entry => entry.name.trim() && (this.editedItemTotal(entry) ?? -1) >= 0)
+      && bill.voucher <= this.subtotal && this.total >= 0;
   }
   get valid() { return this.reviewedBill.items.length > 0 && this.validDetails; }
   get validPeople() { return this.bill.people.every(person => person.name.trim()); }
@@ -129,8 +133,20 @@ export class SplitBill {
     return Math.min(max, Math.max(min, Math.trunc(value ?? 0)));
   }
 
-  quantity(entry: Item, value: number | null) {
-    entry.quantity = this.number(value, 1, 999);
+  editedItemTotal(entry: ReceiptItem) {
+    const { quantity, price } = entry;
+    if (quantity === null || !Number.isInteger(quantity) || quantity < 1 || quantity > 999 ||
+      price === null || !Number.isInteger(price) || price < 0 || price > 999_999_999) return null;
+    return itemTotal({ ...entry, quantity, price });
+  }
+
+  private billWithEdits(): Bill {
+    const draft = this.receiptDraft;
+    if (!draft) return this.bill;
+    return {
+      ...draft,
+      items: draft.items.map(entry => ({ ...entry, quantity: entry.quantity ?? 0, price: entry.price ?? 0 })),
+    };
   }
 
   editReceipt(section: 'menu' | 'fees' = 'menu') {
@@ -143,6 +159,7 @@ export class SplitBill {
   }
 
   updateBillName(name: string) {
+    if (!this.receiptDraft && name !== this.bill.name) this.scannedName = '';
     this.reviewedBill.name = name;
     if (!this.receiptDraft) this.save();
   }
@@ -151,16 +168,18 @@ export class SplitBill {
     this.receiptDraft?.items.push(item());
   }
 
-  removeItem(entry: Item) {
+  removeItem(entry: ReceiptItem) {
     if (this.receiptDraft) this.receiptDraft.items = this.receiptDraft.items.filter(line => line !== entry);
   }
 
   saveReceipt() {
     if (!this.receiptDraft || !this.validDetails) return;
-    for (const entry of this.receiptDraft.items) {
+    const nextBill = this.billWithEdits();
+    for (const entry of nextBill.items) {
       entry.portions = entry.portions.slice(0, entry.quantity);
     }
-    this.bill = this.receiptDraft;
+    if (nextBill.name !== this.bill.name) this.scannedName = '';
+    this.bill = nextBill;
     this.receiptDraft = null;
     if (this.photo) {
       this.scanState = null;
@@ -179,9 +198,13 @@ export class SplitBill {
     this.scanning.set(true);
     this.scanStatus.set('Menyiapkan pemindai struk…');
     try {
-      const { receipt, text, printedSubtotal } = await scanReceipt(file, message => this.scanStatus.set(message));
+      const { receipt, text, printedSubtotal, merchantName } = await scanReceipt(file, message => this.scanStatus.set(message));
       if (!this.photo) return;
       this.scanText = text.trim();
+      if (merchantName && (!this.bill.name.trim() || this.nameFromReceipt)) {
+        this.bill.name = this.scannedName = merchantName;
+        this.save();
+      }
       if (!receipt.items.length) {
         this.scanState = 'review';
         this.scanStatus.set(this.scanText
@@ -241,6 +264,7 @@ export class SplitBill {
 
   reset() {
     this.bill = newBill();
+    this.scannedName = '';
     this.receiptDraft = null;
     this.active = this.bill.payer;
     this.personDraft = null;

@@ -10,20 +10,32 @@
 .list-head.receipt-columns { padding-block: .5rem; }
 .receipt-edit-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 2.75rem minmax(4rem, .65fr) minmax(4.15rem, auto);
+  grid-template-columns: minmax(0, 1fr) 2.65rem minmax(4.5rem, .65fr) minmax(4.4rem, auto);
   align-items: center;
-  gap: .3rem;
+  gap: .35rem;
+  padding-inline: 0;
 }
-.receipt-edit-row { border-bottom: 1px dashed var(--line); padding-block: .48rem; }
-.receipt-edit-grid > :last-child:not(details), .receipt-edit-grid > strong { text-align: right; }
-.receipt-edit-grid > strong { font-size: .78rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.receipt-edit-grid > :nth-child(2) { text-align: center; }
+.receipt-edit-grid > :nth-child(n+3):nth-child(-n+4) { text-align: right; }
+.receipt-edit-row { border-bottom: 1px dashed var(--line); padding-block: .6rem; }
+.receipt-edit-row > label { min-width: 0; }
+.receipt-edit-row output { font-size: .83rem; font-weight: 680; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .receipt-edit-row input[type=number], .receipt-edit-row input[type=text] {
   margin-top: 0;
-  padding-inline: .24rem;
-  min-height: 2.4rem;
+  padding-inline: .35rem;
+  min-height: 2.65rem;
 }
-.receipt-edit-row input[type=number] { appearance: textfield; font-size: .83rem; }
+.receipt-edit-row > label:nth-child(2) input { text-align: center; }
+.receipt-edit-row input[type=number] { appearance: textfield; text-align: right; }
 .receipt-edit-row input::-webkit-inner-spin-button { appearance: none; margin: 0; }
+.receipt-row-options { grid-column: 1 / -1; color: var(--muted); font-size: .77rem; }
+.receipt-row-options summary { width: fit-content; padding: .16rem .35rem; }
+.receipt-row-options[open] { padding: .3rem; border-radius: .35rem; background: var(--raised); }
+.receipt-add { margin-top: .75rem; }
+@media (max-width: 23rem) {
+  .receipt-edit-grid { grid-template-columns: minmax(0, 1fr) 2.35rem 4rem 4.15rem; gap: .25rem; }
+  .receipt-edit-row output { font-size: .76rem; }
+}
 .ticket-part {
   position: relative;
   border-top: 1px dashed #969696;
