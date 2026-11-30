@@ -1,4 +1,4 @@
-import { Component, Directive, ElementRef, effect, inject, signal } from '@angular/core';
+import { Component, Directive, ElementRef, Injector, afterNextRender, effect, inject, signal } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
@@ -18,7 +18,7 @@ class SplitModal {
 @Component({
   imports: [FormsModule, NgTemplateOutlet, RouterLink, SplitModal],
   templateUrl: './split-bill.html',
-  styleUrls: ['./split-bill.css', './split-bill-panels.css'],
+  styleUrls: ['./split-bill.css', './split-bill-panels.css', './split-bill-receipt.css'],
 })
 export class SplitBill {
   readonly money = money;
@@ -28,10 +28,13 @@ export class SplitBill {
     { key: 'tax', label: 'Pajak' }, { key: 'service', label: 'Servis' },
     { key: 'voucher', label: 'Diskon / voucher struk' }, { key: 'other', label: 'Lainnya' },
   ] as const;
-  readonly stepNames = ['Split Bill', 'Pilih peserta', 'Bagi pesanan', 'Ringkasan tagihan'];
+  readonly stepNames = ['Periksa struk', 'Pilih peserta', 'Bagi pesanan', 'Ringkasan tagihan'];
+  private readonly injector = inject(Injector);
   private readonly avatarColors = ['mint', 'amber', 'lilac', 'sky'] as const;
   bill = newBill();
   savedPeople: Person[] = [];
+  savedPersonToDelete: Person | null = null;
+  managingSavedPeople = false;
   step = 0;
   active = '';
   personDraft: { id: string | null; name: string } | null = null;
@@ -86,17 +89,31 @@ export class SplitBill {
   get portionProgress() {
     return this.bill.equal ? 'Dibagi rata' : (this.count - this.remaining) + ' dari ' + this.count + ' porsi terbagi';
   }
-  get subtotal() { return subtotal(this.bill); }
-  get total() { return total(this.bill); }
+  get reviewedBill() { return this.receiptDraft ?? this.bill; }
+  get subtotal() { return subtotal(this.reviewedBill); }
+  get total() { return total(this.reviewedBill); }
+  get difference() {
+    const expected = this.reviewedBill.expected;
+    return expected === null ? 0 : Math.abs(expected - this.total);
+  }
+  get activeSubtotal() {
+    return this.result.find(person => person.id === this.active)?.items
+      .reduce((sum, entry) => sum + entry.amount, 0) ?? 0;
+  }
+  get activePortionCount() {
+    return this.bill.items.reduce((sum, entry) => sum + this.ownedPortions(entry), 0);
+  }
   get count() { return this.bill.items.reduce((sum, entry) => sum + entry.quantity, 0); }
   get remaining() { return this.bill.items.reduce((sum, entry) => sum + this.unassigned(entry), 0); }
   get result() { return breakdown(this.bill); }
-  get balanced() { return this.bill.expected === null || this.bill.expected === this.total; }
-  get valid() {
-    return this.bill.items.length > 0 && this.bill.items.every(entry =>
+  get balanced() { return this.difference === 0; }
+  get validDetails() {
+    const bill = this.reviewedBill;
+    return bill.items.every(entry =>
       entry.name.trim() && Number.isInteger(entry.quantity) && entry.quantity >= 1 &&
-      itemTotal(entry) >= 0) && this.bill.voucher <= this.subtotal && this.total >= 0;
+      itemTotal(entry) >= 0) && bill.voucher <= this.subtotal && this.total >= 0;
   }
+  get valid() { return this.reviewedBill.items.length > 0 && this.validDetails; }
   get validPeople() { return this.bill.people.every(person => person.name.trim()); }
   get ready() {
     return this.valid && this.balanced && this.bill.people.length > 1 && this.validPeople &&
@@ -114,12 +131,20 @@ export class SplitBill {
 
   quantity(entry: Item, value: number | null) {
     entry.quantity = this.number(value, 1, 999);
-    entry.portions = entry.portions.slice(0, entry.quantity);
   }
 
-  editReceipt() {
-    this.receiptDraft = structuredClone(this.bill);
-    if (!this.receiptDraft.items.length) this.addItem();
+  editReceipt(section: 'menu' | 'fees' = 'menu') {
+    this.receiptDraft ??= structuredClone(this.bill);
+    if (section === 'menu' && !this.receiptDraft.items.length) this.addItem();
+    afterNextRender(() => {
+      const editor = document.getElementById(section === 'menu' ? 'receipt-items-editor' : 'receipt-fees-editor');
+      editor?.querySelector('input')?.focus();
+    }, { injector: this.injector });
+  }
+
+  updateBillName(name: string) {
+    this.reviewedBill.name = name;
+    if (!this.receiptDraft) this.save();
   }
 
   addItem() {
@@ -131,7 +156,10 @@ export class SplitBill {
   }
 
   saveReceipt() {
-    if (!this.receiptDraft) return;
+    if (!this.receiptDraft || !this.validDetails) return;
+    for (const entry of this.receiptDraft.items) {
+      entry.portions = entry.portions.slice(0, entry.quantity);
+    }
     this.bill = this.receiptDraft;
     this.receiptDraft = null;
     if (this.photo) {
@@ -145,7 +173,7 @@ export class SplitBill {
     const input = event.target as HTMLInputElement;
     const file = input.files?.[0];
     input.value = '';
-    if (!file || this.scanning()) return;
+    if (!file || this.scanning() || this.receiptDraft) return;
     this.releasePhoto();
     this.photo = URL.createObjectURL(file);
     this.scanning.set(true);
@@ -199,11 +227,12 @@ export class SplitBill {
   go(step: number) {
     if (this.scanning()) return;
     if (step === 1 && this.step === 0) {
-      if (!this.valid || !this.balanced) return;
+      if (this.receiptDraft || !this.valid || !this.balanced) return;
       this.releasePhoto();
     }
     if (step === 2 && this.bill.people.length < 2) return;
     this.step = step;
+    this.managingSavedPeople = false;
     this.notice.set('');
     this.save();
     document.getElementById('split-title')?.focus({ preventScroll: true });
@@ -212,6 +241,7 @@ export class SplitBill {
 
   reset() {
     this.bill = newBill();
+    this.receiptDraft = null;
     this.active = this.bill.payer;
     this.personDraft = null;
     this.resetPrompt = false;
@@ -269,6 +299,16 @@ export class SplitBill {
     }
   }
 
+  deleteSavedPerson() {
+    const person = this.savedPersonToDelete;
+    if (!person) return;
+    this.savedPeople = this.savedPeople.filter(entry => entry.id !== person.id);
+    if (!this.savedPeople.length) this.managingSavedPeople = false;
+    this.savedPersonToDelete = null;
+    this.notice.set(person.name + ' dihapus dari anggota tersimpan.');
+    this.save();
+  }
+
   excludePerson(person: string) {
     if (person === this.bill.payer) return;
     this.bill.people = this.bill.people.filter(entry => entry.id !== person);
@@ -280,13 +320,25 @@ export class SplitBill {
 
   personName(person: string) { return this.bill.people.find(entry => entry.id === person)?.name ?? ''; }
   unassigned(entry: Item) { return portions(entry).filter(group => !group.length).length; }
-  solo(entry: Item) { return entry.portions.filter(group => group.length === 1 && group[0] === this.active).length; }
-  owners(entry: Item) { return [...new Set(entry.portions.flat())]; }
+  ownedPortions(entry: Item) {
+    return entry.portions.filter(group => group.includes(this.active)).length;
+  }
 
-  assign(entry: Item, quantity: number) {
-    const groups = portions(entry).map(group => group.length === 1 && group[0] === this.active ? [] : group);
-    let left = quantity;
-    entry.portions = groups.map(group => group.length || left-- <= 0 ? group : [this.active]);
+  setSinglePortion(entry: Item, included: boolean) {
+    const group = entry.portions[0] ?? [];
+    entry.portions = [included ? [...new Set([...group, this.active])] : group.filter(person => person !== this.active)];
+    this.save();
+  }
+
+  changePortionCount(entry: Item, delta: 1 | -1) {
+    const groups = portions(entry);
+    let index = delta === 1
+      ? groups.findIndex(group => group.length === 0)
+      : groups.findIndex(group => group.length === 1 && group[0] === this.active);
+    if (index === -1 && delta === -1) index = groups.findIndex(group => group.includes(this.active));
+    if (index === -1) return;
+    groups[index] = delta === 1 ? [this.active] : groups[index].filter(person => person !== this.active);
+    entry.portions = groups;
     this.save();
   }
 
