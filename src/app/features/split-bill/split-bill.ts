@@ -1,6 +1,7 @@
 import { Component, Directive, ElementRef, effect, inject, signal } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 import { breakdown, item, itemTotal, money, newBill, portions, subtotal, total, type Bill, type Item, id } from './bill';
 import { scanReceipt } from './receipt';
 
@@ -13,9 +14,9 @@ class SplitModal {
 }
 
 @Component({
-  imports: [FormsModule, NgTemplateOutlet, SplitModal],
+  imports: [FormsModule, NgTemplateOutlet, RouterLink, SplitModal],
   templateUrl: './split-bill.html',
-  styleUrl: './split-bill.css',
+  styleUrls: ['./split-bill.css', './split-bill-panels.css'],
 })
 export class SplitBill {
   readonly money = money;
@@ -25,11 +26,13 @@ export class SplitBill {
     { key: 'tax', label: 'Pajak' }, { key: 'service', label: 'Servis' },
     { key: 'voucher', label: 'Voucher struk' }, { key: 'other', label: 'Lainnya' },
   ] as const;
-  readonly stepNames = ['Struk', 'Peserta', 'Pembagian', 'Ringkasan'];
+  readonly stepNames = ['Split Bill', 'Pilih peserta', 'Bagi pesanan', 'Ringkasan tagihan'];
+  private readonly avatarColors = ['mint', 'amber', 'lilac', 'sky'] as const;
   bill = newBill();
   step = 0;
   active = '';
-  name = '';
+  personDraft: { id: string | null; name: string } | null = null;
+  payerPicker = false;
   photo = '';
   photoExpanded = false;
   scanning = signal(false);
@@ -69,6 +72,10 @@ export class SplitBill {
     });
   }
 
+  get otherPeople() { return this.bill.people.filter(person => person.id !== this.bill.payer); }
+  get portionProgress() {
+    return this.bill.equal ? 'Dibagi rata' : (this.count - this.remaining) + ' dari ' + this.count + ' porsi terbagi';
+  }
   get subtotal() { return subtotal(this.bill); }
   get total() { return total(this.bill); }
   get count() { return this.bill.items.reduce((sum, entry) => sum + entry.quantity, 0); }
@@ -196,19 +203,43 @@ export class SplitBill {
   reset() {
     this.bill = newBill();
     this.active = this.bill.payer;
-    this.name = '';
+    this.personDraft = null;
     this.resetPrompt = false;
     this.onlyRemaining = false;
     this.releasePhoto();
     this.go(0);
   }
 
-  addPerson() {
-    const name = this.name.trim();
-    if (!name) return;
-    this.bill.people.push({ id: id(), name });
-    this.name = '';
+  editPerson(personId: string | null = null) {
+    this.personDraft = {
+      id: personId,
+      name: personId ? this.personName(personId) : '',
+    };
+  }
+
+  savePerson() {
+    const draft = this.personDraft;
+    if (!draft?.name.trim()) return;
+    const existing = this.bill.people.find(person => person.id === draft.id);
+    const name = draft.name.trim();
+    if (existing) {
+      existing.name = name;
+    } else {
+      this.bill.people.push({ id: id(), name });
+    }
+    this.personDraft = null;
     this.save();
+  }
+
+  choosePayer(personId: string) {
+    this.bill.payer = personId;
+    this.payerPicker = false;
+    this.save();
+  }
+
+  avatarColor(personId: string) {
+    const index = this.bill.people.findIndex(person => person.id === personId);
+    return this.avatarColors[index % this.avatarColors.length];
   }
 
   removePerson(person: string) {
@@ -216,6 +247,7 @@ export class SplitBill {
     this.bill.people = this.bill.people.filter(entry => entry.id !== person);
     for (const entry of this.bill.items) entry.portions = entry.portions.map(group => group.filter(member => member !== person));
     if (this.active === person) this.active = this.bill.payer;
+    this.personDraft = null;
     this.save();
   }
 

@@ -1,29 +1,31 @@
 <main class="shell">
-  <header class="intro">
-    <div>
-      <p class="muted">Tools / Split Bill</p>
-      <h1 id="split-title" tabindex="-1">Split Bill</h1>
-
+  <header class="topbar">
+    <div class="topbar-row">
+      @if (step) {
+        <button type="button" class="back-button" (click)="go(step - 1)" aria-label="Kembali ke langkah sebelumnya"><span aria-hidden="true">←</span></button>
+      } @else {
+        <a class="back-button" routerLink="/" aria-label="Kembali ke beranda"><span aria-hidden="true">←</span></a>
+      }
+      <h1 id="split-title" tabindex="-1">{{ stepNames[step] }}</h1>
+      @if (count || bill.name || bill.people.length > 1 || step > 0) {
+        <button class="quiet" type="button" [disabled]="scanning()" (click)="resetPrompt = true">Tagihan baru</button>
+      }
     </div>
-    @if (count || bill.name || bill.people.length > 1 || step > 0) {
-      <button class="secondary" type="button" [disabled]="scanning()" (click)="resetPrompt = true">Tagihan baru</button>
-    }
+    <ol class="steps" aria-label="Langkah pembagian">
+      @for (label of stepNames; track label; let i = $index) {
+        <li [attr.aria-current]="i === step ? 'step' : null" [class.done]="i <= step">
+          <span class="sr-only">{{ label }}</span>
+        </li>
+      }
+    </ol>
   </header>
-
-  <ol class="steps" aria-label="Langkah pembagian">
-    @for (label of stepNames; track label; let i = $index) {
-      <li [attr.aria-current]="i === step ? 'step' : null" [class.done]="i < step">
-        <span>{{ i + 1 }}</span> {{ label }}
-      </li>
-    }
-  </ol>
 
   @if (notice()) { <p class="status" role="status">{{ notice() }}</p> }
 
   @switch (step) {
     @case (0) {
-      <section class="card">
-        <label class="font-semibold">Nama tagihan
+      <section class="card name-card">
+        <label>Nama tagihan
           <input placeholder="Misalnya, makan siang" maxlength="100" [(ngModel)]="bill.name" (ngModelChange)="save()">
         </label>
       </section>
@@ -34,6 +36,8 @@
             <button class="photo shrink-0" type="button" (click)="photoExpanded = true" aria-label="Perbesar foto struk">
               <img [src]="photo" alt="">
             </button>
+          } @else {
+            <span class="receipt-icon" aria-hidden="true"></span>
           }
           <div>
             <h2 id="scan-title">{{ scanning() ? 'Memindai struk' : scanState === 'success' ? 'Struk terbaca' : photo ? 'Foto struk' : 'Foto atau unggah struk' }}</h2>
@@ -45,7 +49,7 @@
             {{ photo ? 'Ganti foto' : 'Unggah foto' }}
             <input class="sr-only" type="file" accept="image/*" (change)="scan($event)" [disabled]="scanning()">
           </label>
-          <label class="secondary upload" [class.disabled]="scanning()">
+          <label class="upload" [class.primary]="!photo" [class.secondary]="photo" [class.disabled]="scanning()">
             {{ photo ? 'Foto ulang' : 'Ambil foto' }}
             <input class="sr-only" type="file" accept="image/*" capture="environment" (change)="scan($event)" [disabled]="scanning()">
           </label>
@@ -56,7 +60,10 @@
       </section>
 
       <section class="card receipt" aria-labelledby="receipt-title">
-        <h2 id="receipt-title">Rincian struk</h2>
+        <div class="section-head">
+          <h2 id="receipt-title">Rincian struk</h2>
+          @if (bill.items.length) { <span class="muted">{{ bill.items.length }} menu</span> }
+        </div>
         @if (bill.items.length || bill.expected !== null) {
           <ul class="receipt-items">
             @for (entry of bill.items; track entry.id) {
@@ -77,7 +84,7 @@
         } @else {
           <p class="muted py-2">Belum ada rincian tagihan.</p>
         }
-        <button type="button" class="secondary w-full" [disabled]="scanning()" (click)="editReceipt()">
+        <button type="button" class="secondary w-full mt-2" [disabled]="scanning()" (click)="editReceipt()">
           {{ bill.items.length ? 'Ubah rincian' : 'Isi rincian manual' }}
         </button>
       </section>
@@ -88,102 +95,124 @@
     }
     @case (1) {
       <section class="card">
-        <h2>Pilih peserta</h2>
-        <p class="muted">Tambahkan nama peserta dan pilih satu orang yang menalangi tagihan.</p>
-        <div class="people-list">
-          @for (person of bill.people; track person.id) {
-            <div class="row member">
-              <span class="avatar" aria-hidden="true">{{ person.name.slice(0, 1).toUpperCase() }}</span>
-              <label class="member-name">Nama peserta <input maxlength="50" [(ngModel)]="person.name" (ngModelChange)="save()"></label>
-              <label class="payer"><input type="radio" name="payer" [value]="person.id" [(ngModel)]="bill.payer" (ngModelChange)="save()"> Menalangi</label>
-              <button class="text text-sm font-semibold danger" type="button" [disabled]="person.id === bill.payer" (click)="removePerson(person.id)" [attr.aria-label]="'Hapus peserta ' + person.name">Hapus</button>
-            </div>
-          }
+        <div class="section-head">
+          <h2>Bayar ke</h2>
+          @if (otherPeople.length) { <button type="button" class="quiet compact" (click)="payerPicker = true">Ganti pembayar</button> }
         </div>
-        <form class="add-person" (ngSubmit)="addPerson()">
-          <label>Nama orang baru <input name="person" placeholder="Misalnya, Rina" maxlength="50" [(ngModel)]="name"></label>
-          <button type="submit" class="secondary" [disabled]="!name.trim()">+ Tambah orang</button>
-        </form>
+        <button type="button" class="payer-person" (click)="editPerson(bill.payer)" [attr.aria-label]="'Ubah nama pembayar ' + personName(bill.payer)">
+          <span class="avatar" [attr.data-color]="avatarColor(bill.payer)" aria-hidden="true">{{ personName(bill.payer).charAt(0).toUpperCase() }}</span>
+          <span><strong>{{ personName(bill.payer) }}</strong><small class="muted">Menalangi tagihan</small></span>
+          <span class="edit-hint">Ubah</span>
+        </button>
+      </section>
+      <section class="card">
+        <div class="section-head">
+          <h2>Anggota</h2>
+          <span class="muted">{{ otherPeople.length }} anggota</span>
+        </div>
+        <div class="avatars">
+          @for (person of otherPeople; track person.id) {
+            <button class="person" type="button" (click)="editPerson(person.id)" [attr.aria-label]="'Ubah peserta ' + person.name">
+              <span class="avatar" [attr.data-color]="avatarColor(person.id)" aria-hidden="true">{{ person.name.charAt(0).toUpperCase() }}</span>
+              <span>{{ person.name }}</span>
+            </button>
+          }
+          <button class="person" type="button" (click)="editPerson()">
+            <span class="avatar add-avatar" aria-hidden="true">+</span>
+            <span>Tambah orang</span>
+          </button>
+        </div>
       </section>
       <div class="actions">
-        <button type="button" class="secondary" (click)="go(0)">Kembali</button>
+        <span class="muted"><strong>{{ bill.people.length }}</strong> orang</span>
         <button type="button" class="primary" [disabled]="bill.people.length < 2 || !validPeople" (click)="active = bill.payer; go(2)">Bagi pesanan</button>
       </div>
     }
     @case (2) {
       <section class="card">
         <div class="section-head">
-          <h2>Bagi pesanan</h2>
-          <button class="text text-sm font-semibold" type="button" (click)="go(1)">Ubah peserta</button>
+          <h2>Peserta</h2>
+          <button class="quiet" type="button" (click)="go(1)">Ubah peserta</button>
         </div>
         @if (bill.equal) {
           <p class="status">Total struk dibagi rata ke {{ bill.people.length }} peserta.</p>
           <button type="button" class="secondary" (click)="bill.equal = false; save()">Pilih per pesanan</button>
         } @else {
-          <p class="muted">Pilih peserta, lalu tandai porsi pesanannya.</p>
           <div class="avatars" aria-label="Peserta yang sedang dipilih">
             @for (person of bill.people; track person.id) {
-              <button class="person rounded-lg border border-transparent p-2 text-sm" type="button" [attr.aria-pressed]="active === person.id" (click)="active = person.id">
-                <span class="avatar" aria-hidden="true">{{ person.name.slice(0, 1).toUpperCase() }}</span>
+              <button class="person" type="button" [attr.aria-pressed]="active === person.id" (click)="active = person.id">
+                <span class="avatar" [attr.data-color]="avatarColor(person.id)" aria-hidden="true">{{ person.name.charAt(0).toUpperCase() }}</span>
                 <span>{{ person.name }}</span>
               </button>
             }
           </div>
-          <div class="section-head options">
-            <button type="button" class="secondary" (click)="equalSplit()">Bagi rata semuanya</button>
-            <label class="payer"><input type="checkbox" [(ngModel)]="onlyRemaining"> Porsi tersisa saja</label>
+          <button type="button" class="secondary w-full" (click)="equalSplit()">Bagi rata semuanya</button>
+        }
+      </section>
+      <section class="card receipt" aria-labelledby="order-list-title">
+        @if (!bill.equal) {
+          <div class="section-head">
+            <h2 id="order-list-title">Pesanan {{ personName(active) }}</h2>
+            <label class="toggle"><input type="checkbox" [(ngModel)]="onlyRemaining"> Sisa saja</label>
           </div>
-          @for (entry of bill.items; track entry.id) {
-            @if (!onlyRemaining || unassigned(entry)) {
-              <article class="order" [class.selected]="owners(entry).includes(active)">
-                <div>
-                  <h3>{{ entry.name }}</h3>
-                  <p class="muted">{{ entry.quantity }} porsi · {{ money(itemTotal(entry)) }} · {{ unassigned(entry) }} tersisa</p>
-                  <div class="owners">
-                    @for (owner of owners(entry); track owner) {
-                      <span class="chip" [title]="personName(owner)" [attr.aria-label]="personName(owner)">{{ personName(owner).slice(0, 1).toUpperCase() }}</span>
-                    }
-                  </div>
-                </div>
-                <div class="grid justify-items-end gap-1.5">
+          <p class="muted order-tip">Ketuk menu untuk mengatur porsi bersama.</p>
+          <div class="orders">
+            @for (entry of bill.items; track entry.id) {
+              @if (!onlyRemaining || unassigned(entry)) {
+                <article class="order" [class.selected]="owners(entry).includes(active)">
+                  <button class="order-name" type="button" (click)="editShared(entry)" [attr.aria-label]="'Atur porsi ' + entry.name">
+                    <span>{{ entry.name }}</span>
+                    <span class="order-arrow" aria-hidden="true">›</span>
+                  </button>
+                  <div class="order-price"><strong>{{ money(itemTotal(entry)) }}</strong><span class="muted">×{{ entry.quantity }}</span></div>
                   @if (entry.quantity === 1) {
-                    <label class="payer"><input type="checkbox" [checked]="solo(entry) > 0" [disabled]="!solo(entry) && !unassigned(entry)"
-                      (change)="assign(entry, solo(entry) ? 0 : 1)" [attr.aria-label]="entry.name + ' untuk ' + personName(active)"> Porsi sendiri</label>
+                    <input class="order-check" type="checkbox" [checked]="solo(entry) > 0" [disabled]="!solo(entry) && !unassigned(entry)"
+                      (change)="assign(entry, solo(entry) ? 0 : 1)" [attr.aria-label]="entry.name + ' untuk ' + personName(active)">
                   } @else {
-                    <label>Porsi {{ personName(active) }}
-                      <select [ngModel]="solo(entry)" (ngModelChange)="assign(entry, $event)">
-                        @for (group of portions(entry); track $index) {
-                          @if ($index <= solo(entry) + unassigned(entry)) { <option [ngValue]="$index">{{ $index }}</option> }
-                        }
-                        @if (solo(entry) + unassigned(entry) === entry.quantity) {
-                          <option [ngValue]="entry.quantity">{{ entry.quantity }}</option>
-                        }
-                      </select>
-                    </label>
+                    <select class="order-quantity" [attr.aria-label]="'Jumlah porsi ' + entry.name + ' untuk ' + personName(active)" [ngModel]="solo(entry)" (ngModelChange)="assign(entry, $event)">
+                      @for (group of portions(entry); track $index) {
+                        @if ($index <= solo(entry) + unassigned(entry)) { <option [ngValue]="$index">{{ $index }}</option> }
+                      }
+                      @if (solo(entry) + unassigned(entry) === entry.quantity) {
+                        <option [ngValue]="entry.quantity">{{ entry.quantity }}</option>
+                      }
+                    </select>
                   }
-                  <button class="text text-sm font-semibold" type="button" (click)="editShared(entry)">Atur pembagian porsi</button>
-                </div>
-              </article>
+                  @if (owners(entry).length) {
+                    <div class="owners">
+                      @for (owner of owners(entry); track owner) {
+                        <span class="chip" [attr.data-color]="avatarColor(owner)" [title]="personName(owner)">
+                          <span aria-hidden="true">{{ personName(owner).charAt(0).toUpperCase() }}</span><span class="sr-only">{{ personName(owner) }}</span>
+                        </span>
+                      }
+                    </div>
+                  }
+                </article>
+              }
             }
-          }
+          </div>
           @if (onlyRemaining && !remaining) { <p class="status">Semua porsi sudah terbagi.</p> }
+        } @else {
+          <h2 id="order-list-title">Rincian struk</h2>
         }
         <ng-container [ngTemplateOutlet]="receiptTotals"></ng-container>
-        <div class="progress">
-          <p class="row"><strong>{{ bill.equal ? 'Dibagi rata' : (count - remaining) + ' dari ' + count + ' porsi terbagi' }}</strong></p>
-          <progress class="mt-1 block w-full" aria-label="Porsi terbagi" [value]="bill.equal ? count : count - remaining" [max]="count || 1"></progress>
-        </div>
       </section>
       <div class="actions">
-        <button type="button" class="secondary" (click)="go(1)">Kembali</button>
+        <div class="progress">
+          <span aria-live="polite">{{ portionProgress }}</span>
+          <progress aria-label="Porsi terbagi" [value]="bill.equal ? count : count - remaining" [max]="count || 1"></progress>
+        </div>
         <button type="button" class="primary" (click)="go(3)">Lihat ringkasan</button>
       </div>
     }
     @case (3) {
+      <section class="card summary-total">
+        <h2>{{ bill.name || 'Jumlah tagihan' }}</h2>
+        <strong>{{ money(total) }}</strong>
+        <span class="muted">{{ bill.people.length }} orang{{ bill.equal ? ' · Dibagi rata' : '' }}</span>
+      </section>
       <section class="card">
-        <div class="section-head"><h2>Ringkasan tagihan</h2><strong>{{ money(total) }}</strong></div>
-        @if (bill.name) { <p class="muted">{{ bill.name }}</p> }
-        @if (bill.equal) { <p class="status">Dibagi rata</p> }
+        <h2>Rincian per orang</h2>
         @if (!bill.equal && remaining) {
           <p class="warning">{{ remaining }} porsi belum dibagi. Lengkapi pembagian untuk menyalin hasil.</p>
         } @else if (!ready) {
@@ -191,8 +220,11 @@
         }
         @for (person of result; track person.id) {
           <article class="summary-person">
-            <div class="row"><h3>{{ person.name }}</h3><strong>{{ money(person.amount) }}</strong></div>
-            <p class="muted">{{ person.id === bill.payer ? 'Sudah dibayar' : 'Transfer ke ' + personName(bill.payer) }}</p>
+            <div class="summary-heading">
+              <span class="avatar" [attr.data-color]="avatarColor(person.id)" aria-hidden="true">{{ person.name.charAt(0).toUpperCase() }}</span>
+              <div><h3>{{ person.name }}</h3><p class="muted">{{ person.id === bill.payer ? 'Sudah dibayar' : 'Transfer ke ' + personName(bill.payer) }}</p></div>
+              <strong>{{ money(person.amount) }}</strong>
+            </div>
             @if (!bill.equal) {
               @for (entry of person.items; track entry.id) {
                 <div class="row detail text-sm"><span>{{ entry.name }}</span><span>{{ money(entry.amount) }}</span></div>
@@ -211,8 +243,7 @@
         }
       </section>
       <div class="actions">
-        <button type="button" class="secondary" (click)="go(2)">Ubah pembagian</button>
-        <button type="button" class="primary" [disabled]="!ready" (click)="copy()">Salin ringkasan</button>
+        <button type="button" class="primary w-full" [disabled]="!ready" (click)="copy()">Salin ringkasan</button>
       </div>
     }
   }
@@ -222,14 +253,50 @@
   <dl class="totals">
     <div class="row"><dt>Subtotal</dt><dd>{{ money(subtotal) }}</dd></div>
     @for (fee of fees; track fee.key) {
-      <div class="row"><dt>{{ fee.label }}</dt><dd>{{ money(fee.key === 'voucher' && bill.voucher ? -bill.voucher : bill[fee.key]) }}</dd></div>
+      <div class="row" [class.fee-review]="step === 0 && fee.key === 'other' && bill.other !== 0">
+        <dt>{{ fee.label }}@if (step === 0 && fee.key === 'other' && bill.other !== 0) { <small>Periksa nominal ini</small> }</dt>
+        <dd>{{ money(fee.key === 'voucher' && bill.voucher ? -bill.voucher : bill[fee.key]) }}</dd>
+      </div>
     }
     <div class="row sum"><dt>Jumlah total</dt><dd>{{ money(total) }}</dd></div>
   </dl>
 </ng-template>
 
+@if (payerPicker) {
+  <dialog splitModal class="dialog" aria-labelledby="payer-title" (cancel)="payerPicker = false">
+    <div class="section-head">
+      <h2 id="payer-title">Ganti pembayar</h2>
+      <button type="button" class="quiet" (click)="payerPicker = false">Batal</button>
+    </div>
+    <div class="avatars">
+      @for (person of otherPeople; track person.id) {
+        <button class="person" type="button" (click)="choosePayer(person.id)">
+          <span class="avatar" [attr.data-color]="avatarColor(person.id)" aria-hidden="true">{{ person.name.charAt(0).toUpperCase() }}</span>
+          <span>{{ person.name }}</span>
+        </button>
+      }
+    </div>
+  </dialog>
+}
+
+@if (personDraft; as draft) {
+  <dialog splitModal class="dialog" aria-labelledby="person-title" (cancel)="personDraft = null">
+    <h2 id="person-title">{{ draft.id ? 'Ubah peserta' : 'Tambah peserta' }}</h2>
+    <form class="person-form" (ngSubmit)="savePerson()">
+      <label>Nama peserta <input name="participantName" placeholder="Misalnya, Rina" maxlength="50" [(ngModel)]="draft.name" autofocus></label>
+      @if (draft.id && draft.id !== bill.payer) {
+        <button type="button" class="quiet danger" (click)="removePerson(draft.id)">Hapus peserta</button>
+      }
+      <div class="row dialog-actions">
+        <button type="button" class="secondary" (click)="personDraft = null">Batal</button>
+        <button type="submit" class="primary" [disabled]="!draft.name.trim()">{{ draft.id ? 'Simpan' : 'Tambah' }}</button>
+      </div>
+    </form>
+  </dialog>
+}
+
 @if (photoExpanded) {
-  <dialog splitModal class="dialog photo-dialog" aria-labelledby="photo-title" (cancel)="photoExpanded = false">
+  <dialog splitModal class="dialog" aria-labelledby="photo-title" (cancel)="photoExpanded = false">
     <div class="section-head mb-3">
       <h2 id="photo-title">Foto struk</h2>
       <button type="button" class="secondary" (click)="photoExpanded = false">Tutup</button>
