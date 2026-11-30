@@ -6,6 +6,8 @@ import { breakdown, item, itemTotal, money, newBill, portions, subtotal, total, 
 import { scanReceipt } from './receipt';
 
 const DRAFT = 'tools.split-bill.v1';
+type Person = Bill['people'][number];
+type SavedDraft = { bill: Bill; step: number; savedPeople?: Person[] };
 
 @Directive({ selector: 'dialog[splitModal]' })
 class SplitModal {
@@ -24,11 +26,12 @@ export class SplitBill {
   readonly portions = portions;
   readonly fees = [
     { key: 'tax', label: 'Pajak' }, { key: 'service', label: 'Servis' },
-    { key: 'voucher', label: 'Voucher struk' }, { key: 'other', label: 'Lainnya' },
+    { key: 'voucher', label: 'Diskon / voucher struk' }, { key: 'other', label: 'Lainnya' },
   ] as const;
   readonly stepNames = ['Split Bill', 'Pilih peserta', 'Bagi pesanan', 'Ringkasan tagihan'];
   private readonly avatarColors = ['mint', 'amber', 'lilac', 'sky'] as const;
   bill = newBill();
+  savedPeople: Person[] = [];
   step = 0;
   active = '';
   personDraft: { id: string | null; name: string } | null = null;
@@ -53,19 +56,26 @@ export class SplitBill {
     try {
       const saved = localStorage.getItem(DRAFT);
       if (saved) {
-        const draft = JSON.parse(saved) as { bill: Bill; step: number };
+        const draft = JSON.parse(saved) as SavedDraft;
         this.bill = draft.bill;
         this.step = draft.step;
+        // Older drafts kept only the people on the active bill.
+        this.savedPeople = draft.savedPeople ?? draft.bill.people
+          .filter((person, index) => index !== 0 || person.name !== 'Saya')
+          .map(person => ({ ...person }));
       }
     } catch {
       this.bill = newBill();
       this.step = 0;
+      this.savedPeople = [];
     }
     this.active = this.bill.payer;
     effect(() => {
       this.revision();
       try {
-        localStorage.setItem(DRAFT, JSON.stringify({ bill: this.bill, step: this.step }));
+        localStorage.setItem(DRAFT, JSON.stringify({
+          bill: this.bill, step: this.step, savedPeople: this.savedPeople,
+        } satisfies SavedDraft));
       } catch {
         this.notice.set('Draf tidak bisa disimpan di perangkat ini.');
       }
@@ -224,8 +234,12 @@ export class SplitBill {
     const name = draft.name.trim();
     if (existing) {
       existing.name = name;
+      const saved = this.savedPeople.find(person => person.id === existing.id);
+      if (saved) saved.name = name;
     } else {
-      this.bill.people.push({ id: id(), name });
+      const person = { id: id(), name };
+      this.savedPeople.push(person);
+      this.bill.people.push({ ...person });
     }
     this.personDraft = null;
     this.save();
@@ -238,11 +252,24 @@ export class SplitBill {
   }
 
   avatarColor(personId: string) {
-    const index = this.bill.people.findIndex(person => person.id === personId);
+    const index = this.savedPeople.findIndex(person => person.id === personId) + 1;
     return this.avatarColors[index % this.avatarColors.length];
   }
 
-  removePerson(person: string) {
+  isIncluded(personId: string) {
+    return this.bill.people.some(person => person.id === personId);
+  }
+
+  setIncluded(person: Person, included: boolean) {
+    if (!included) {
+      this.excludePerson(person.id);
+    } else if (!this.isIncluded(person.id)) {
+      this.bill.people.push({ ...person });
+      this.save();
+    }
+  }
+
+  excludePerson(person: string) {
     if (person === this.bill.payer) return;
     this.bill.people = this.bill.people.filter(entry => entry.id !== person);
     for (const entry of this.bill.items) entry.portions = entry.portions.map(group => group.filter(member => member !== person));

@@ -59,4 +59,41 @@ KEMBALIAN 45.000`);
     expect(receipt.voucher).toBe(5_000);
     expect(receipt.expected).toBe(55_000);
   });
+
+  it('recognizes alternate discount labels and common deduction formats', () => {
+    for (const line of [
+      'Total Diskon:Rp5.000',
+      'POTONGAN HARGA -Rp 5.000',
+      'DISC. (Rp5.000)',
+      'Voucher Rp5.000-',
+      'DI5K0N − 5.000',
+      'Promo 10%\n\n(Rp 5.000)',
+    ]) {
+      const { receipt } = readReceipt(`Kopi 50.000\nSubtotal 50.000\n${line}\nTotal 45.000`);
+      expect(receipt.voucher).withContext(line).toBe(5_000);
+      expect(receipt.items.length).withContext(line).toBe(1);
+      expect(receipt.expected).withContext(line).toBe(45_000);
+    }
+  });
+
+  it('assigns an explicit menu discount and avoids counting the printed discount total twice', () => {
+    const { receipt } = readReceipt(`
+Nasi goreng 50.000
+Diskon menu (Rp5.000)
+Kopi 20.000
+Subtotal 65.000
+Potongan (Rp2.000)
+Total Diskon Rp7.000
+Total 63.000`);
+    expect(receipt.items.map(itemTotal)).toEqual([45_000, 20_000]);
+    expect(receipt.items[0].discount).toBe(5_000);
+    expect(receipt.voucher).toBe(2_000);
+    expect(receipt.expected).toBe(63_000);
+  });
+
+  it('does not infer a rupiah amount from a percentage alone', () => {
+    const { receipt } = readReceipt('Kopi 50.000\nSubtotal 50.000\nDiskon 10%\nTotal 45.000');
+    expect(receipt.voucher).toBe(0);
+    expect(receipt.expected).toBe(45_000);
+  });
 });
